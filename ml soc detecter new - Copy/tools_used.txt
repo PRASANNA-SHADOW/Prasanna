@@ -1,0 +1,123 @@
+================================================================
+  ML SOC MALWARE DETECTOR - TOOLS & TECHNOLOGIES USED
+================================================================
+
+================================================================
+  BACKEND
+================================================================
+
+--- Language ---
+  Python 3.x
+
+--- Web Framework ---
+  FastAPI 0.104.1          - REST API framework
+  Uvicorn 0.24.0           - ASGI server to run FastAPI
+
+--- Data Validation ---
+  Pydantic 2.5.0           - Data models and validation
+  Pydantic-Settings 2.1.0  - Settings/config management
+
+--- Machine Learning ---
+  scikit-learn 1.3.2       - ML models (RandomForestClassifier used for malware detection)
+  pandas 2.1.3             - Data manipulation and preprocessing
+  numpy 1.26.2             - Numerical computation
+
+--- Networking & System ---
+  psutil 5.9.6             - System/process/network connection monitoring
+  socket (stdlib)          - DNS reverse lookup, hostname resolution
+  subprocess (stdlib)      - Runs Windows commands (e.g., ipconfig /displaydns)
+  ipaddress (stdlib)       - IP address parsing, NAT64 detection, private IP filtering
+  threading (stdlib)       - Background threads for non-blocking threat checks
+  http.server (stdlib)     - Local HTTP proxy server (proxy.py)
+
+--- HTTP / Threat Intelligence APIs ---
+  requests 2.31.0          - HTTP client for calling threat intel APIs
+  URLhaus API              - Free malicious URL/host lookup (abuse.ch, no key required)
+  AbuseIPDB API            - Malicious IP reputation (free tier, optional API key)
+  Shodan InternetDB API    - Free IP reputation and hostname lookup (no key required)
+
+--- File Handling ---
+  python-multipart 0.0.6   - Multipart form uploads (file scan endpoint)
+  python-dotenv 1.0.0      - Load environment variables from .env file
+  pickle (stdlib)          - Load/save trained ML model (.pkl files)
+  pathlib (stdlib)         - Cross-platform file paths
+
+--- Logging ---
+  logging (stdlib)         - Custom logger (backend/utils/logger.py)
+
+--- Other ---
+  re (stdlib)              - Regex for parsing DNS output and URL patterns
+  collections.deque        - Fixed-size buffer for recent threat events
+  hashlib (stdlib)         - Hashing for cache keys
+
+
+================================================================
+  FRONTEND
+================================================================
+
+--- Language ---
+  HTML5
+  CSS3
+  JavaScript (Vanilla ES6+)
+
+--- UI / Styling ---
+  Custom CSS (style.css)   - All styling done manually, no CSS framework
+
+--- Dashboard / App Logic ---
+  Vanilla JavaScript       - Single-class dashboard (MLSocDashboard in app.js)
+  Fetch API (stdlib)       - Calls backend REST endpoints (/predict, /stats, etc.)
+  EventSource (SSE)        - Real-time Server-Sent Events stream from /stream endpoint
+
+--- No External JS Libraries / Frameworks used ---
+  (No React, Vue, Angular, jQuery, Bootstrap, etc.)
+
+
+================================================================
+  PROJECT CONFIGURATION
+================================================================
+
+  pydantic BaseModel       - Settings class (config/settings.py)
+  python-dotenv            - .env file support for API keys and config
+  uvicorn                  - Launches backend on http://localhost:8001
+
+
+================================================================
+  EXTERNAL THREAT INTELLIGENCE SERVICES
+================================================================
+
+  URLhaus (abuse.ch)       - https://urlhaus-api.abuse.ch/v1/url/
+                             https://urlhaus-api.abuse.ch/v1/host/
+  AbuseIPDB                - https://api.abuseipdb.com/api/v2/check
+  Shodan InternetDB        - https://internetdb.shodan.io/
+
+
+================================================================
+  DEVELOPMENT ENVIRONMENT
+================================================================
+
+  OS              : Windows
+  Editor          : Visual Studio Code
+  Python Package  : pip (requirements.txt)
+  Run Entry Point : run_app.py
+
+
+================================================================
+  SUMMARY TABLE
+================================================================
+
+  Category              | Tool / Library
+  ----------------------|--------------------------------------
+  API Framework         | FastAPI + Uvicorn
+  ML / AI               | scikit-learn, pandas, numpy
+  System Monitoring     | psutil, socket, subprocess
+  HTTP Client           | requests
+  Threat Intel APIs     | URLhaus, AbuseIPDB, Shodan
+  Data Validation       | Pydantic, pydantic-settings
+  Frontend              | HTML5, CSS3, Vanilla JS
+  Real-time Updates     | Server-Sent Events (SSE)
+  Proxy                 | Custom Python HTTP proxy (proxy.py)
+  Config Management     | python-dotenv, pydantic Settings
+  Logging               | Python stdlib logging
+  Model Storage         | pickle (.pkl files)
+
+================================================================

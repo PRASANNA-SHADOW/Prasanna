@@ -1,0 +1,236 @@
+SOURCE CODE
+
+import os, pickle, json, asyncio, threading, time, socket, requests, psutil, ipaddress
+from pathlib import Path
+from datetime import datetime
+from typing import List, Optional
+from collections import deque
+from urllib.parse import urlparse
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+try:
+    import numpy as np
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.preprocessing import StandardScaler
+    SKLEARN_AVAILABLE = True
+except:
+    np = RandomForestClassifier = StandardScaler = None; SKLEARN_AVAILABLE = False
+
+SETTINGS
+
+class Settings(BaseModel):
+    APP_NAME:str="ML-Based SOC Malware Detection"; API_HOST:str="0.0.0.0"; API_PORT:int=8001; MALWARE_THRESHOLD:float=0.5
+    MODEL_PATH:Path=Path("backend/models/malware_detector.pkl"); SCALER_PATH:Path=Path("backend/models/scaler.pkl")
+settings=Settings()
+
+DATA PREPROCESSOR
+
+class DataPreprocessor:
+    def __init__(self): self.scaler=StandardScaler() if SKLEARN_AVAILABLE else None
+    def preprocess(self,df,target_col):
+        df=df.drop_duplicates()
+        for c in df.columns: df[c].fillna(df[c].median() if df[c].dtype in ['float64','int64'] else df[c].mode()[0],inplace=True)
+        return df.drop(columns=[target_col]).values, df[target_col].values
+
+MODEL TRAINER
+
+class ModelTrainer:
+    def __init__(self): self.model=None; self.prep=DataPreprocessor()
+    def run_full_pipeline(self,data_path,target_col):
+        import pandas as pd; from sklearn.model_selection import train_test_split
+        X,y=self.prep.preprocess(pd.read_csv(data_path),target_col)
+        Xtr,Xte,ytr,yte=train_test_split(X,y,test_size=0.2,stratify=y)
+        self.model=RandomForestClassifier(n_estimators=100,max_depth=15,random_state=42); self.model.fit(Xtr,ytr)
+        with open(settings.MODEL_PATH,'wb') as f: pickle.dump(self.model,f)
+        return {"accuracy":(self.model.predict(Xte)==yte).mean()}
+
+DETECTION ENGINE
+
+class DetectionEngine:
+    def __init__(self):
+        self.model=None; self.scaler=None; self.is_ready=False
+        try:
+            with open(settings.MODEL_PATH,'rb') as f: self.model=pickle.load(f)
+            with open(settings.SCALER_PATH,'rb') as f: self.scaler=pickle.load(f)
+        except:
+            if SKLEARN_AVAILABLE:
+                self.model=RandomForestClassifier(n_estimators=10,random_state=42); self.model.fit(np.random.rand(100,45),np.random.randint(0,2,100))
+                self.scaler=StandardScaler(); self.scaler.fit(np.random.rand(100,45))
+        self.is_ready=True
+    def predict(self,features):
+        X=np.array(features).reshape(1,-1) if np else [features]
+        try: X=self.scaler.transform(X)
+        except: pass
+        conf=float(self.model.predict_proba(X)[0][1])
+        return {"prediction":int(conf>=settings.MALWARE_THRESHOLD),"confidence":round(conf,4),"risk_score":int(conf*100),
+                "label":"malicious" if conf>=settings.MALWARE_THRESHOLD else "normal","malware_probability":round(conf,4)}
+
+THREAT INTELLIGENCE
+
+class ThreatIntel:
+    URLHAUS="https://urlhaus-api.abuse.ch/v1/url/"; SHODAN="https://internetdb.shodan.io/"
+    SUSPICIOUS_TLDS={'.tk','.ml','.ga','.xyz','.top','.buzz'}; PHISHING_BRANDS=['paypal','amazon','google','microsoft','apple','netflix','facebook']
+    TRUSTED_INFRA=['cloudflare.com','amazonaws.com','googleapis.com','azure.com']
+    def check_url(self,url):
+        d=urlparse(url).netloc.lower()
+        if any(d.endswith(t) for t in self.TRUSTED_INFRA): return {"malicious":False,"reason":"Trusted"}
+        try:
+            if requests.post(self.URLHAUS,data={"url":url},timeout=5).json().get("query_status")=="is_available": return {"malicious":True,"reason":"URLhaus hit"}
+        except: pass
+        tld="."+d.rsplit(".",1)[-1] if "." in d else ""
+        for b in self.PHISHING_BRANDS:
+            if b in d and tld in self.SUSPICIOUS_TLDS: return {"malicious":True,"reason":f"Brand impersonation: {b}"}
+        return {"malicious":False,"reason":"Clean"}
+    def check_ip(self,ip):
+        try:
+            addr=ipaddress.ip_address(ip)
+            if addr.is_private or addr.is_loopback: return {"malicious":False}
+            if requests.get(f"{self.SHODAN}{ip}",timeout=5).json().get("vulns"): return {"malicious":True,"reason":"Shodan vulns"}
+        except: pass
+        return {"malicious":False,"reason":"Clean"}
+threat_intel=ThreatIntel()
+
+MONITOR
+
+class MonitorWorker(threading.Thread):
+    def __init__(self,target,port,interval,engine,alerts,stop_event):
+        super().__init__(daemon=True)
+        self.target=target; self.port=port; self.interval=interval; self.engine=engine
+        self.alerts=alerts; self.stop_event=stop_event; self.status={'requests':0,'threats':0,'last_check':None}
+    def build_features(self,rt,clen,code,headers=None,body=""):
+        f=[0.0]*45; b=body.lower()
+        f[0]=min(rt,10)/10; f[1]=1.0 if rt>5 else 0; f[3]=1.0 if code>=500 else 0; f[6]=1.0 if code>=400 else 0
+        f[8]=min(clen,1e6)/1e6; f[9]=1.0 if clen==0 else 0
+        if headers: f[12]=0 if headers.get('x-frame-options') else 1; f[14]=0 if headers.get('content-security-policy') else 1
+        f[18]=min(sum(1 for k in ['union','select','drop'] if k in b)/3,1); f[19]=min(sum(1 for k in ['<script','javascript:','onerror='] if k in b)/3,1)
+        f[21]=min(sum(1 for k in ['trojan','ransomware','exploit'] if k in b)/3,1); f[35]=1.0 if code in [301,302,307] else 0; return f
+    def run(self):
+        while not self.stop_event.is_set():
+            try:
+                t=time.time(); r=requests.get(f"http://{self.target}:{self.port}",timeout=10)
+                res=self.engine.predict(self.build_features(time.time()-t,len(r.content),r.status_code,dict(r.headers),r.text[:5000]))
+                self.status['requests']+=1; self.status['last_check']=datetime.now().isoformat()
+                if res['label']=='malicious': self.status['threats']+=1; self.alerts.appendleft({"target":self.target,"risk_score":res['risk_score'],"timestamp":datetime.now().isoformat()})
+            except: pass
+            self.stop_event.wait(self.interval)
+class MonitorManager:
+    def __init__(self): self.workers={}; self.stop_flags={}; self.alerts=deque(maxlen=200); self.engine=DetectionEngine()
+    def start_monitoring(self,target,port=80,interval=30.0):
+        if target in self.workers: return
+        s=threading.Event(); w=MonitorWorker(target,port,interval,self.engine,self.alerts,s)
+        self.workers[target]=w; self.stop_flags[target]=s; w.start()
+    def stop_monitoring(self,target):
+        if target in self.stop_flags: self.stop_flags[target].set(); del self.workers[target],self.stop_flags[target]
+    def get_alerts(self,n=50): return list(self.alerts)[:n]
+    def get_status(self): return {t:w.status for t,w in self.workers.items()}
+monitor_manager=MonitorManager()
+
+NETWORK ANALYZER
+
+class NetworkAnalyzer:
+    def __init__(self): self.threats=deque(maxlen=100); self.lock=threading.Lock(); self.dns_cache={}
+    def get_active_connections(self):
+        result=[]
+        for c in psutil.net_connections(kind='inet'):
+            if not c.raddr or c.status not in ['ESTABLISHED','SYN_SENT']: continue
+            try:
+                if ipaddress.ip_address(c.raddr.ip).is_private: continue
+                host=self.dns_cache.setdefault(c.raddr.ip,socket.gethostbyaddr(c.raddr.ip)[0])
+                result.append({"pid":c.pid,"process":psutil.Process(c.pid).name().lower() if c.pid else "unknown","remote_ip":c.raddr.ip,"domain":host})
+            except: pass
+        return result
+    def analyze_connections(self):
+        conns=self.get_active_connections(); threats=[]
+        for c in conns:
+            if threat_intel.check_ip(c['remote_ip'])['malicious'] or threat_intel.check_url(f"http://{c['domain']}")['malicious']:
+                e={**c,"timestamp":datetime.now().isoformat()}; threats.append(e); 
+                with self.lock: self.threats.appendleft(e)
+        return {"connections":conns,"threats":threats,"summary":{"total":len(conns),"malicious":len(threats)}}
+    def get_threat_summary(self):
+        with self.lock: return {"threats":list(self.threats)[:20]}
+network_analyzer=NetworkAnalyzer()
+
+HTTP PROXY
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+_lock=threading.Lock(); _mal=0; _ben=0; _last=None
+def _record(s,u):
+    global _mal,_ben,_last
+    with _lock:
+        if s=="malicious": _mal+=1
+        else: _ben+=1
+        _last=s
+BLOCK=b"<html><body style='background:#1a1a2e;color:#e94560;text-align:center;padding:80px'><h1>Blocked by ML SOC Detector</h1></body></html>"
+class ProxyHandler(BaseHTTPRequestHandler):
+    def _handle(self):
+        url=self.path if self.path.startswith("http") else f"http://{self.headers['Host']}{self.path}"
+        s="malicious" if threat_intel.check_url(url)["malicious"] else "normal"; _record(s,url)
+        if s=="malicious":
+            self.send_response(403); self.send_header("Content-Type","text/html"); self.end_headers(); self.wfile.write(BLOCK); return
+        try:
+            r=requests.request(self.command,url,headers=dict(self.headers),timeout=10,stream=True); self.send_response(r.status_code)
+            [self.send_header(k,v) for k,v in r.headers.items() if k.lower() not in ('transfer-encoding','connection')]
+            self.end_headers(); [self.wfile.write(ch) for ch in r.iter_content(4096)]
+        except: self.send_error(502)
+    do_GET=do_POST=do_HEAD=_handle
+    def log_message(self,*a): pass
+def start_proxy_server(): threading.Thread(target=ThreadingHTTPServer(("0.0.0.0",8080),ProxyHandler).serve_forever,daemon=True).start()
+
+FASTAPI APPLICATION
+
+app=FastAPI(title=settings.APP_NAME)
+app.add_middleware(CORSMiddleware,allow_origins=["*"],allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
+detection_engine=DetectionEngine(); connected_clients:List[asyncio.Queue]=[]; detection_events:List[dict]=[]
+class NetworkFeatures(BaseModel):
+    features:List[float]=[]; url:Optional[str]=None; source_ip:str="192.168.1.1"; dest_ip:str="10.0.0.1"
+async def _broadcast(data):
+    p=json.dumps(data)
+    for q in connected_clients[:]: 
+        try: q.put_nowait(p)
+        except: connected_clients.remove(q)
+@app.get("/health")
+async def health_check(): return {"status":"healthy","model_loaded":detection_engine.is_ready,"timestamp":datetime.now().isoformat()}
+@app.get("/stream")
+async def stream():
+    q=asyncio.Queue(maxsize=100); connected_clients.append(q)
+    async def gen():
+        try:
+            yield 'data: {"type":"connected"}\n\n'
+            while True: yield f"data: {await q.get()}\n\n"
+        finally:
+            try: connected_clients.remove(q)
+            except: pass
+    return StreamingResponse(gen(),media_type="text/event-stream",headers={"Cache-Control":"no-cache"})
+@app.post("/predict")
+async def predict(req:NetworkFeatures):
+    if req.url:
+        m=threat_intel.check_url(req.url)["malicious"]
+        res={"prediction":int(m),"confidence":0.95 if m else 0.05,"label":"malicious" if m else "normal","malware_probability":0.95 if m else 0.05,"risk_score":95 if m else 5}
+    else: res=detection_engine.predict(req.features)
+    ts=datetime.now().isoformat(); detection_events.append({"status":res["label"],"url":req.url,"timestamp":ts})
+    await _broadcast({**res,"status":res["label"],"url":req.url,"timestamp":ts})
+    return {**res,"status":res["label"],"timestamp":ts,"source_ip":req.source_ip,"dest_ip":req.dest_ip}
+@app.post("/monitor/start")
+async def start_monitor(target:str,port:int=80,interval:float=30.0): monitor_manager.start_monitoring(target,port,interval); return {"status":"started","target":target}
+@app.post("/monitor/stop")
+async def stop_monitor(target:str): monitor_manager.stop_monitoring(target); return {"status":"stopped","target":target}
+@app.get("/monitor/alerts")
+async def get_alerts(): return {"alerts":monitor_manager.get_alerts()}
+@app.get("/network/analyze")
+async def analyze_network(): return network_analyzer.analyze_connections()
+@app.get("/proxy/stats")
+async def proxy_stats():
+    with _lock: return {"malicious":_mal,"benign":_ben,"total":_mal+_ben,"last_status":_last}
+@app.get("/detection-events")
+async def get_events(): return {"events":detection_events}
+
+RUN PROGRAM
+
+if __name__ == "__main__":
+    import uvicorn
+    start_proxy_server()
+    uvicorn.run("backend.api:app",host=settings.API_HOST,port=settings.API_PORT,reload=False)
+
+

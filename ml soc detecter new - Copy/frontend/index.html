@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>ML SOC Malware Detection</title>
+    <link rel="stylesheet" href="style.css?v=5">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1>🛡️ ML-Based SOC Malware Detection</h1>
+            <p class="subtitle">Advanced Network Threat Detection System</p>
+        </header>
+
+        <!-- Navigation -->
+        <nav class="navbar">
+            <ul>
+                <li><a href="#" class="nav-link active" data-section="dashboard">Dashboard</a></li>
+                <li><a href="#" class="nav-link" data-section="history">History</a></li>
+            </ul>
+        </nav>
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <div class="status-item">
+                <span class="status-label">API Status:</span>
+                <span class="status-indicator" id="apiStatus">●</span>
+                <span class="status-text" id="apiStatusText">Checking...</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Model:</span>
+                <span class="status-text" id="modelStatus">Loading...</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Last Update:</span>
+                <span class="status-text" id="lastUpdate">--:--:--</span>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Dashboard Section -->
+            <section id="dashboard" class="section active">
+                <h2>Dashboard</h2>
+                <span id="systemStatus" class="sr-only" style="display: none;">Idle</span>
+                
+                <!-- Alert Box for Current Threats -->
+                <div id="alertBox" class="alert-container"></div>
+
+                <!-- Threat Status Banner -->
+
+
+                <!-- Statistics Cards -->
+                <div class="stats-container">
+                    <div class="stat-card">
+                        <h3>Benign</h3>
+                        <p class="count" id="benignCount">0</p>
+                    </div>
+                    
+                    <div class="stat-card">
+                        <h3>Malicious</h3>
+                        <p class="count" id="maliciousCount">0</p>
+                    </div>
+
+                    <div class="stat-card">
+                        <h3>Detection Rate</h3>
+                        <p class="rate" id="detectionRate">0%</p>
+                    </div>
+                </div>
+
+                <!-- Control Panel -->
+                <div class="control-panel">
+                    <h3>Detection Control</h3>
+                    <div class="control-actions">
+                        <button id="startBtn" class="btn btn-success">Start</button>
+                        <button id="stopBtn" class="btn btn-danger" disabled>Stop</button>
+                        <button id="clearBtn" class="btn btn-secondary">Clear</button>
+                    </div>
+                </div>
+
+                <!-- Detection Overview -->
+                <div class="overview-section">
+                    <h3>Detection Overview</h3>
+                    <div id="chartContainer" class="chart-container">
+                        <p style="text-align: center; color: #888;">Click "Start" to begin detection</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- History Section -->
+            <section id="history" class="section">
+                <h2>Detection History</h2>
+                <div class="table-container">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Source IP</th>
+                                <th>Dest IP</th>
+                                <th>Prediction</th>
+                                <th>Confidence</th>
+                                <th>Threat Type & Risk</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyBody">
+                            <tr><td colspan="6" class="empty-message">No history yet</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+        </footer>
+    </div>
+
+    <script src="app.js?v=10"></script>
+</body>
+</html>
